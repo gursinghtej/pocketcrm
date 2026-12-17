@@ -1,12 +1,26 @@
 
 import 'package:material_ui/material_ui.dart';
+import 'features/customers/customers_page.dart';
+import 'core/database/app_database.dart';
 
-void main() {
-  runApp(const PocketCRMApp());
+
+late final AppDatabase appDatabase;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final database = AppDatabase();
+
+  runApp(PocketCRMApp(database: database));
 }
 
 class PocketCRMApp extends StatelessWidget {
-  const PocketCRMApp({super.key});
+  final AppDatabase database;
+
+  const PocketCRMApp({
+    super.key,
+    required this.database,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -21,13 +35,16 @@ class PocketCRMApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFFF6F7FB),
       ),
-      home: const MainShell(),
+      home: MainShell(database: database),
     );
   }
 }
 
+
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  final AppDatabase database;
+
+  const MainShell({super.key, required this.database});
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -36,12 +53,18 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int selectedIndex = 0;
 
-  static const pages = [
-    DashboardPage(),
-    CustomersPage(),
-    SimplePage(title: 'Leads', subtitle: 'Manage your potential customers.'),
-    SimplePage(title: 'Follow-ups', subtitle: 'Never miss an important follow-up.'),
-  ];
+List<Widget> get pages => [
+  const DashboardPage(),
+  CustomersPage(database: widget.database),
+  const SimplePage(
+    title: 'Leads',
+    subtitle: 'Manage your potential customers.',
+  ),
+  const SimplePage(
+    title: 'Follow-ups',
+    subtitle: 'Never miss an important follow-up.',
+  ),
+];
 
   @override
   Widget build(BuildContext context) {
@@ -371,19 +394,7 @@ class ActivityTile extends StatelessWidget {
   }
 }
 
-class CustomersPage extends StatelessWidget {
-  const CustomersPage({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Customers')),
-      body: const Center(
-        child: Text('Customer management is our next milestone.'),
-      ),
-    );
-  }
-}
 
 class SimplePage extends StatelessWidget {
   final String title;
