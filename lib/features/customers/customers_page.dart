@@ -1,7 +1,10 @@
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
 import 'customer.dart';
 import '../../core/database/app_database.dart' hide Customer;
+import '../../core/database/app_database.dart' as database_models show Customer;
 
 class CustomersPage extends StatefulWidget {
   final AppDatabase database;
@@ -15,8 +18,8 @@ class CustomersPage extends StatefulWidget {
 class _CustomersPageState extends State<CustomersPage> {
   List<Customer> _customers = [];
   bool _isLoading = true;
-  final TextEditingController _searchController =
-      TextEditingController();
+  StreamSubscription<List<database_models.Customer>>? _customersSubscription;
+  final TextEditingController _searchController = TextEditingController();
 
   String get _query => _searchController.text.toLowerCase();
 
@@ -30,89 +33,76 @@ class _CustomersPageState extends State<CustomersPage> {
 
   @override
   void dispose() {
+    _customersSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  
-
   @override
-void initState() {
-  super.initState();
-  _loadCustomers();
-}
+  void initState() {
+    super.initState();
+    _customersSubscription = widget.database
+        .select(widget.database.customers)
+        .watch()
+        .listen(_setCustomers);
+  }
 
-Future<void> _loadCustomers() async {
-  final rows = await widget.database.select(
-    widget.database.customers,
-  ).get();
+  void _setCustomers(List<database_models.Customer> rows) {
+    if (!mounted) return;
 
-  if (!mounted) return;
+    setState(() {
+      _customers = rows.map((row) {
+        return Customer(
+          id: row.id,
+          name: row.name,
+          phone: row.phone,
+          business: row.business,
+          email: row.email,
+        );
+      }).toList();
 
-  setState(() {
-    _customers = rows.map((row) {
-      return Customer(
-        id: row.id,
-        name: row.name,
-        phone: row.phone,
-        business: row.business,
-        email: row.email,
-      );
-    }).toList();
+      _isLoading = false;
+    });
+  }
 
-    _isLoading = false;
-  });
-}
+  Future<void> _openCustomerForm({Customer? customer}) async {
+    final result = await showDialog<Customer>(
+      context: context,
+      builder: (_) => CustomerFormDialog(customer: customer),
+    );
 
+    if (!mounted || result == null) return;
 
+    await widget.database
+        .into(widget.database.customers)
+        .insertOnConflictUpdate(
+          CustomersCompanion.insert(
+            id: result.id,
+            name: result.name,
+            phone: result.phone,
+            business: result.business,
+            email: result.email,
+          ),
+        );
+  }
 
+  Future<void> _deleteCustomer(Customer customer) async {
+    await (widget.database.delete(
+      widget.database.customers,
+    )..where((tbl) => tbl.id.equals(customer.id))).go();
 
+    if (!mounted) return;
 
-
-
-Future<void> _openCustomerForm({Customer? customer}) async {
-  final result = await showDialog<Customer>(
-    context: context,
-    builder: (_) => CustomerFormDialog(customer: customer),
-  );
-
-  if (!mounted || result == null) return;
-
-  await widget.database.into(widget.database.customers).insertOnConflictUpdate(
-    CustomersCompanion.insert(
-      id: result.id,
-      name: result.name,
-      phone: result.phone,
-      business: result.business,
-      email: result.email,
-    ),
-  );
-
-  await _loadCustomers();
-}
-
-Future<void> _deleteCustomer(Customer customer) async {
-  await (widget.database.delete(widget.database.customers)
-        ..where((tbl) => tbl.id.equals(customer.id)))
-      .go();
-
-  await _loadCustomers();
-
-  if (!mounted) return;
-
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('${customer.name} deleted')),
-  );
-}
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('${customer.name} deleted')));
+  }
 
   @override
   Widget build(BuildContext context) {
     final customers = _filteredCustomers;
     if (_isLoading) {
-  return const Scaffold(
-    body: Center(child: CircularProgressIndicator()),
-  );
-}
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -201,15 +191,11 @@ Future<void> _deleteCustomer(Customer customer) async {
                         elevation: 0,
                         child: ListTile(
                           leading: CircleAvatar(
-                            child: Text(
-                              customer.name[0].toUpperCase(),
-                            ),
+                            child: Text(customer.name[0].toUpperCase()),
                           ),
                           title: Text(
                             customer.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
                             [
@@ -217,8 +203,7 @@ Future<void> _deleteCustomer(Customer customer) async {
                               customer.phone,
                             ].where((item) => item.isNotEmpty).join(' • '),
                           ),
-                          onTap: () =>
-                              _openCustomerForm(customer: customer),
+                          onTap: () => _openCustomerForm(customer: customer),
                           trailing: PopupMenuButton<String>(
                             onSelected: (value) {
                               if (value == 'edit') {
@@ -228,10 +213,7 @@ Future<void> _deleteCustomer(Customer customer) async {
                               }
                             },
                             itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: 'edit',
-                                child: Text('Edit'),
-                              ),
+                              PopupMenuItem(value: 'edit', child: Text('Edit')),
                               PopupMenuItem(
                                 value: 'delete',
                                 child: Text('Delete'),
@@ -247,32 +229,15 @@ Future<void> _deleteCustomer(Customer customer) async {
       ),
     );
   }
-
-
-
-
-
-
-
-
-
-
-
-
 }
-
 
 class CustomerFormDialog extends StatefulWidget {
   final Customer? customer;
 
-  const CustomerFormDialog({
-    super.key,
-    this.customer,
-  });
+  const CustomerFormDialog({super.key, this.customer});
 
   @override
-  State<CustomerFormDialog> createState() =>
-      _CustomerFormDialogState();
+  State<CustomerFormDialog> createState() => _CustomerFormDialogState();
 }
 
 class _CustomerFormDialogState extends State<CustomerFormDialog> {
@@ -289,18 +254,10 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
 
     final customer = widget.customer;
 
-    _nameController = TextEditingController(
-      text: customer?.name ?? '',
-    );
-    _phoneController = TextEditingController(
-      text: customer?.phone ?? '',
-    );
-    _businessController = TextEditingController(
-      text: customer?.business ?? '',
-    );
-    _emailController = TextEditingController(
-      text: customer?.email ?? '',
-    );
+    _nameController = TextEditingController(text: customer?.name ?? '');
+    _phoneController = TextEditingController(text: customer?.phone ?? '');
+    _businessController = TextEditingController(text: customer?.business ?? '');
+    _emailController = TextEditingController(text: customer?.email ?? '');
   }
 
   @override
@@ -319,8 +276,7 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
 
     Navigator.of(context).pop(
       Customer(
-        id: customer?.id ??
-            DateTime.now().microsecondsSinceEpoch.toString(),
+        id: customer?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         name: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         business: _businessController.text.trim(),
@@ -332,9 +288,7 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(
-        widget.customer == null ? 'Add customer' : 'Edit customer',
-      ),
+      title: Text(widget.customer == null ? 'Add customer' : 'Edit customer'),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -347,10 +301,9 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
                   labelText: 'Customer name *',
                   prefixIcon: Icon(Icons.person_outline),
                 ),
-                validator: (value) =>
-                    value == null || value.trim().isEmpty
-                        ? 'Enter customer name'
-                        : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter customer name'
+                    : null,
               ),
               TextFormField(
                 controller: _phoneController,
@@ -359,10 +312,9 @@ class _CustomerFormDialogState extends State<CustomerFormDialog> {
                   prefixIcon: Icon(Icons.phone_outlined),
                 ),
                 keyboardType: TextInputType.phone,
-                validator: (value) =>
-                    value == null || value.trim().isEmpty
-                        ? 'Enter phone number'
-                        : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter phone number'
+                    : null,
               ),
               TextFormField(
                 controller: _businessController,
